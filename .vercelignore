@@ -1,0 +1,5 @@
+# Se publica solo la carpeta app/ (ver vercel.json). El modo de prueba no se publica.
+app/mock.js
+apps-script/
+README.md
+GUIA.md
