@@ -1,0 +1,4 @@
+# El modo de prueba no se publica
+mock.js
+.env*
+.gitignore

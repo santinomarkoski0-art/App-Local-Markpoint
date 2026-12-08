@@ -1,0 +1,7 @@
+# Credenciales y configuración local: nunca al repo
+.env*
+.vercel/
+.clasprc.json
+.claude/
+node_modules/
+*.log
