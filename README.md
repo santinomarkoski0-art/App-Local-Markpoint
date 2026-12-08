@@ -43,7 +43,11 @@ Con `?prueba` la app usa `mock.js`, que ejecuta el mismo `Code.gs` con Google si
 clasp push --force
 clasp update-deployment AKfycbyTD2CgM-gTalpzv794s_E92L2sObwmnFVa9edQaZpGwWAUlyRSPTXNfCl4-fkWt_jl --description "..."
 
-# App (desde app/)
+# App: se publica sola. Cada push a main en GitHub dispara un deploy en Vercel
+# (vercel.json en la raíz publica solo la carpeta app/; mock.js no se publica).
+git push
+
+# Alternativa manual (desde app/)
 npx vercel --prod
 ```
 
