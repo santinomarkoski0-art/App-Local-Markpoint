@@ -1,6 +1,6 @@
 // Service worker: guarda la app para que abra rápido y sin señal.
 // Siempre intenta bajar la versión nueva primero; si no hay red, usa la guardada.
-const CACHE = 'markpoint-v6';
+const CACHE = 'markpoint-v7';
 const ARCHIVOS = [
   './', './index.html', './styles.css', './app.js', './config.js',
   './manifest.webmanifest', './logo.png', './logo-oscuro.png', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',

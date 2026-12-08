@@ -27,6 +27,12 @@
   let vista = 0;                       // invalida respuestas viejas al cambiar de pantalla
   let navego = false;
   let turno = turnoActual();
+  // Entrada o salida del turno: hasta la mitad del turno, entrada
+  let momento = momentoActual();
+  function momentoActual() {
+    const hr = ahoraAR().hora;
+    return hr < '11:00' || (hr >= '15:00' && hr < '18:30') ? 'Entrada' : 'Salida';
+  }
 
   /* ---------------- Responsable (el PIN a veces es compartido: uno carga por otro) ---------------- */
 
@@ -84,6 +90,15 @@
   const fotosHTML = (urls) => urls.length
     ? `<div class="fotos">${urls.map((u) => `<a href="${h(u)}" target="_blank" rel="noopener"><img src="${h(thumb(u, 600))}" alt="Foto" loading="lazy" onerror="this.parentNode.classList.add('rota')"></a>`).join('')}</div>`
     : '';
+  /** Texto con los links convertidos en vínculos tocables (el texto se escapa antes). */
+  function textoConLinks(texto) {
+    return h(texto).replace(/(https?:\/\/[^\s<]+|www\.[^\s<]+)/gi, (u) => {
+      const limpio = u.replace(/[).,;:!?]+$/, '');
+      const resto = u.slice(limpio.length);
+      const href = /^www\./i.test(limpio) ? 'https://' + limpio : limpio;
+      return `<a class="link-txt" href="${href}" target="_blank" rel="noopener">${limpio}</a>${resto}`;
+    });
+  }
   const linksHTML = (links) => links.length
     ? `<div class="links">${links.map((l) => `<a class="btn small" href="${h(l.u)}" target="_blank" rel="noopener">🔗 ${h(l.t)}</a>`).join('')}</div>`
     : '';
@@ -195,9 +210,9 @@
     garantias: vGarantias, grabacion: vGrabacion, novedades: vNovedades, pin: vPin,
     organizacion: vOrg, manual: vManual,
     'grab-nuevo': vGrabNuevo,
-    'a-modulos': vAModulos, 'a-metricas': vAMetricas, 'a-stock': vAStock, 'a-equipo': vAEquipo,
+    'a-modulos': vAModulos, 'a-metricas': vAMetricas, 'a-stock': vAStock, 'a-equipo': vAEquipo, reportes: vReportes, reporte: vReporte,
   };
-  const SOLO_ADMIN = ['grab-nuevo', 'a-modulos', 'a-metricas', 'a-stock', 'a-equipo'];
+  const SOLO_ADMIN = ['grab-nuevo', 'a-modulos', 'a-metricas', 'a-stock', 'a-equipo', 'reportes', 'reporte'];
 
   function ir(r) {
     if (location.hash === '#' + r) render();
@@ -463,7 +478,9 @@
       const g = j.grabacion;
       const tp = g.pendientes === 1 ? 'tarea pendiente' : 'tareas pendientes';
       const o = j.organizacion;
-      $('#ia').innerHTML = `
+      const vistos = load('mp_rep_vistos') || [];
+      const nuevos = (j.reportes || []).filter((k) => !vistos.includes(k));
+      $('#ia').innerHTML = (nuevos.length ? `<button class="banner-org" data-act="ir" data-to="reportes"><span>📈 Reporte nuevo</span><b>${nuevos.map((k) => (k.startsWith('semanal') ? 'Semanal' : 'Mensual')).join(' y ')} listo para ver</b></button>` : '') + `
         <div class="kpis">
           ${kpi('a-metricas', '✅ Checklist hoy', `${m.hechas}/${m.total} · ${t.hechas}/${t.total}`, 'Mañana · Tarde', peor, true)}
           ${kpi('organizacion', '🗓️ Organización', o.cargada ? '✓' : '✗', o.cargada ? `${plural(o.hoy.length, 'tarea')} asignadas hoy` : 'Falta organizar la semana', o.cargada ? 'verde' : 'rojo')}
@@ -481,6 +498,7 @@
           <button class="bloque" data-act="ir" data-to="garantias"><span>🛡️</span><b>Garantías</b><small>Productos en garantía y su estado</small></button>
           <button class="bloque" data-act="ir" data-to="grabacion"><span>🎬</span><b>Grabación</b><small>Pedidos de contenido y resultados</small></button>
           <button class="bloque" data-act="ir" data-to="novedades"><span>📣</span><b>Novedades</b><small>${plural(j.novedades.length, 'publicada')} · cargar links e info</small></button>
+          <button class="bloque" data-act="ir" data-to="reportes"><span>📈</span><b>Reportes</b><small>Semanal (sábado 20:30) y mensual (último día)</small></button>
           <button class="bloque" data-act="ir" data-to="a-equipo"><span>👥</span><b>Equipo y PINs</b><small>Resetear el PIN de alguien</small></button>
           <button class="bloque" data-act="ir" data-to="manual"><span>📖</span><b>Manual de uso</b><small>Lo que ven los chicos</small></button>
         </div>`;
@@ -497,8 +515,20 @@
       ${AVISO}
       ${selResp()}
       <div class="seg">${['Mañana', 'Tarde'].map((t) => `<button data-act="turno" data-t="${t}" class="${t === turno ? 'on' : ''}">${t === 'Mañana' ? '☀️' : '🌙'} ${t}</button>`).join('')}</div>
+      <div class="seg seg-mom">${['Entrada', 'Salida'].map((m) => `<button data-act="momento" data-m="${m}" class="${m === momento ? 'on' : ''}">${m === 'Entrada' ? '🔓 Entrada' : '🔒 Salida'}<small data-res="${m}"></small></button>`).join('')}</div>
       <div id="ck">${cargando}</div>`);
     cargarChecklist();
+  }
+  ACC.momento = (b) => {
+    momento = b.dataset.m;
+    $$('[data-act="momento"]').forEach((x) => x.classList.toggle('on', x.dataset.m === momento));
+    ck = { tareas: [], items: {}, pend: {}, cargado: false };
+    $('#ck').innerHTML = cargando;
+    cargarChecklist();
+  };
+  function pintarResumenTurno(res) {
+    if (!res) return;
+    ['Entrada', 'Salida'].forEach((m) => { const el = $(`[data-res="${m}"]`); if (el) el.textContent = ` ${res[m].hechas}/${res[m].total}`; });
   }
   ACC.turno = (b) => {
     turno = b.dataset.t;
@@ -508,10 +538,11 @@
     cargarChecklist();
   };
   function cargarChecklist() {
-    const t = turno;
-    cargar('checklistEstado', { turno: t }, '#ck', (j) => {
-      if (t !== turno) return;
+    const t = turno, m = momento;
+    cargar('checklistEstado', { turno: t, momento: m }, '#ck', (j) => {
+      if (t !== turno || m !== momento) return;
       ck.tareas = j.tareas; ck.items = j.items; ck.cargado = true;
+      pintarResumenTurno(j.resumen);
       pintarChecklist();
     });
   }
@@ -534,7 +565,7 @@
           <span><b>${h(t.tarea)}</b><small>${sub}</small></span>
         </button>`;
       }).join('')}</div>
-      ${total && hechas === total ? '<div class="banner">¡Turno completo! 🎉</div>' : ''}`;
+      ${total && hechas === total ? `<div class="banner">¡${momento} completa! 🎉</div>` : ''}`;
   }
   ACC.tarea = async (b) => {
     const tarea = b.dataset.t;
@@ -543,17 +574,18 @@
     if (it && ![S.nombre, respActual()].includes(it.nombre) && !esAdmin()) return toast(`Ya lo marcó ${it.nombre}`);
     const hecho = !it;
     const antes = { ...ck.items };
-    const v = vista, t = turno;
+    const v = vista, t = turno, m = momento;
     if (hecho) ck.items[tarea] = { nombre: respActual(), hora: ahoraAR().hora };
     else delete ck.items[tarea];
     ck.pend[tarea] = true;
     pintarChecklist();
     try {
-      const j = await api('checklistMarcar', conResp({ turno: t, tarea, hecho }));
-      if (v !== vista || t !== turno) return;
+      const j = await api('checklistMarcar', conResp({ turno: t, momento: m, tarea, hecho }));
+      if (v !== vista || t !== turno || m !== momento) return;
       ck.items = j.items; ck.tareas = j.tareas;
+      pintarResumenTurno(j.resumen);
     } catch (e) {
-      if (v !== vista || t !== turno) return;
+      if (v !== vista || t !== turno || m !== momento) return;
       ck.items = antes;
       toast(e.message, 'err');
     }
@@ -1075,7 +1107,7 @@
         </div>` : '';
       return `<div class="card ped ${vencido ? 'vencido' : ''}">
         <div class="ped-h"><b>${h(p.titulo)}</b>${tagPara}</div>
-        ${p.descripcion ? `<p class="pre">${h(p.descripcion)}</p>` : ''}
+        ${p.descripcion ? `<p class="pre">${textoConLinks(p.descripcion)}</p>` : ''}
         ${linksHTML(p.links)}
         ${fotosHTML(p.fotos)}
         <div class="prog" style="margin:12px 0 6px"><div class="prog-t">${hechas} de ${p.tareas.length} tareas</div>
@@ -1198,7 +1230,7 @@
     $('#nov-list').innerHTML = items.map((n) => `
       <div class="card nov ${!esAdmin() && (n.fecha + ' ' + n.hora) > vistas ? 'nueva' : ''}">
         <div class="ped-h"><b>${h(n.titulo)}</b><small>${h(fCuando(n.fecha, n.hora))}</small></div>
-        ${n.texto ? `<p class="pre">${h(n.texto)}</p>` : ''}
+        ${n.texto ? `<p class="pre">${textoConLinks(n.texto)}</p>` : ''}
         ${linksHTML(n.links)}
         ${esAdmin() ? `<button class="link peligro-txt" data-act="nov-borrar" data-id="${h(n.id)}">Borrar</button>` : ''}
       </div>`).join('') || '<div class="vacio">Todavía no hay novedades.</div>';
@@ -1246,7 +1278,8 @@
           <select data-orgresp="${h(t.id)}">${opcionesNombres(a.responsable || '', 'Responsable…')}</select></div>`;
       }
       const quitar = esAdmin() && !ESPECIALES.includes(t.tipo) ? `<button class="link peligro-txt" style="margin:0" data-act="og-quitar" data-id="${h(t.id)}">Quitar</button>` : '';
-      return `<div class="card fija"><div class="ped-h"><b>${h(t.tarea)}</b>${quitar}</div>${t.detalle ? `<small class="det">${h(t.detalle)}</small>` : ''}${cuerpo}</div>`;
+      const mom = t.tipo === 'diaria' ? `<span class="tag mas">${t.momento === 'Ambos' ? 'Entrada y salida' : h(t.momento)}</span>` : '';
+      return `<div class="card fija"><div class="ped-h"><b>${h(t.tarea)}</b>${quitar}</div>${mom}${t.detalle ? `<small class="det">${h(t.detalle)}</small>` : ''}${cuerpo}</div>`;
     };
     const diarias = d.tareas.filter((t) => t.tipo === 'diaria');
     const otras = d.tareas.filter((t) => t.tipo !== 'diaria');
@@ -1270,7 +1303,7 @@
         const tarea = f.tarea.value.trim();
         if (!tarea) return toast('Falta el nombre de la tarea', 'err');
         try {
-          og.d = await api('fijaNueva', { tarea, detalle: f.detalle.value.trim(), tipo: f.tipo.value, semana: og.d.semana });
+          og.d = await api('fijaNueva', { tarea, detalle: f.detalle.value.trim(), tipo: f.tipo.value, momento: f.momento.value, semana: og.d.semana });
           toast('Tarea agregada ✓', 'ok');
           pintarOrg();
         } catch (err) { toast(err.message, 'err'); }
@@ -1286,6 +1319,9 @@
         <label>Detalle (opcional) <input type="text" name="detalle" maxlength="150" placeholder="Qué tiene que quedar"></label>
         <label>¿Cada cuánto?
           <select name="tipo" class="sel-grande"><option value="diaria">Todos los días (aparece en el checklist)</option><option value="semanal">Una vez por semana (día + responsable)</option></select></label>
+        <label>¿Cuándo se hace? (si es diaria)
+          <select name="momento" class="sel-grande"><option value="Ambos">Al entrar y al salir</option><option value="Entrada">Al entrar</option><option value="Salida">Al salir</option></select></label>
+        <p class="hint">Solo vos podés agregar o quitar tareas fijas.</p>
         <button class="btn primary" type="submit">Agregar</button>
       </form>`;
   }
@@ -1416,6 +1452,65 @@
         ${partes.map((p) => (Array.isArray(p) ? `<ul>${p.map((li) => `<li>${li}</li>`).join('')}</ul>` : `<p>${p}</p>`)).join('')}
       </section>`).join('')}</div>`);
   }
+
+  /* ================= REPORTES (Santino) ================= */
+
+  let repSel = null;
+  function vReportes() {
+    pantalla('Reportes', `<div class="nota">Se generan solos: el <b>semanal</b> el sábado a las 20:30 y el <b>mensual</b> el último día del mes a las 20:30.</div><div class="list" id="reps" style="margin-top:12px">${cargando}</div>`);
+    cargar('reportes', {}, '#reps', (j) => {
+      const vistos = load('mp_rep_vistos') || [];
+      $('#reps').innerHTML = j.items.map((r) => `
+        <button class="item tap" data-act="ver-rep" data-t="${r.tipo}" data-d="${r.desde}">
+          <span class="n">${r.tipo === 'semanal' ? '📅' : '🗓️'}</span>
+          <span><b>${h(r.titulo)}</b>${vistos.includes(r.tipo + '|' + r.desde) ? '' : '<span class="tag bad">NUEVO</span>'}
+            <small>${r.tipo === 'semanal' ? 'Reporte semanal' : 'Reporte mensual'} · ${fFecha(r.desde)} al ${fFecha(r.hasta)}</small></span>
+        </button>`).join('') || '<div class="vacio">Todavía no cerró ninguna semana. El primero aparece el sábado a las 20:30.</div>';
+    });
+  }
+  ACC['ver-rep'] = (b) => { repSel = { tipo: b.dataset.t, desde: b.dataset.d }; ir('reporte'); };
+
+  function vReporte(regenerar = false) {
+    if (!repSel) return ir('reportes');
+    pantalla('Reporte', `<div id="rep">${cargando}</div>`, { extra: '<button class="ico" data-act="rep-regen" aria-label="Recalcular">↻</button>' });
+    cargar('reporte', Object.assign({ regenerar }, repSel), '#rep', (j) => {
+      const r = j.reporte;
+      const vistos = load('mp_rep_vistos') || [];
+      if (!vistos.includes(r.tipo + '|' + r.desde)) save('mp_rep_vistos', vistos.concat(r.tipo + '|' + r.desde).slice(-60));
+      const col = (p) => (p == null ? 'gris' : p >= 90 ? 'verde' : p >= 70 ? 'amarillo' : 'rojo');
+      const k = (lab, val, sub, c, w) => `<div class="kpi ${c ? 'k-' + c : ''} ${w ? 'wide' : ''}"><span class="kpi-l">${lab}</span><b class="kpi-n">${val}</b><span class="kpi-s">${sub}</span></div>`;
+      const pl = r.modulos.plata;
+      const personas = r.personas.map((p) => `
+        <div class="emp e-${p.color}" style="padding:12px 14px">
+          <div class="emp-h" style="margin-bottom:6px"><span class="sem"></span><b>${h(p.nombre)}</b><span class="pct">${p.pct == null ? '—' : p.pct + '%'}</span></div>
+          <div class="emp-d" style="margin-top:0">
+            <span>✅ ${p.checklist.completos}/${p.checklist.turnos} turnos</span>
+            <span>🗓️ ${p.organizacion.cumplidas}/${p.organizacion.asignadas} asignadas</span>
+            <span>📱 ${p.modulos} módulos</span>
+            <span>📦 ${p.stock} chequeos</span>
+            <span>🛡️ ${p.garantias} garantías</span>
+            <span>🎬 ${p.grabacion.hechas} hechas${p.grabacion.tarde ? ` (${p.grabacion.tarde} tarde)` : ''}</span>
+          </div>
+        </div>`).join('');
+      $('#rep').innerHTML = `
+        <div class="rep-h"><span>${r.tipo === 'semanal' ? 'Reporte semanal' : 'Reporte mensual'}</span><b>${h(r.titulo)}</b><small>Generado ${h(r.generado)}</small></div>
+        <div class="card man"><h2><span>⭐</span>Lo importante</h2><ul>${r.destacados.map((x) => `<li>${h(x)}</li>`).join('')}</ul></div>
+        <div class="kpis" style="margin-top:12px">
+          ${k('✅ Checklist', r.checklist.pct == null ? '—' : r.checklist.pct + '%', `${r.checklist.completos} de ${r.checklist.evaluados} turnos completos`, col(r.checklist.pct))}
+          ${k('🗓️ Organización', r.organizacion.pct == null ? '—' : r.organizacion.pct + '%', `${r.organizacion.cumplidas} de ${r.organizacion.asignadas} asignadas`, col(r.organizacion.pct))}
+          ${k('📱 Módulos', r.modulos.cargados, `${r.modulos.conDuda} con duda`, '')}
+          ${k('💵 A cobrar', pesos(pl.aCobrar), `Cobrado ${pesos(pl.cobrado)} de ${pesos(pl.total)}`, pl.aCobrar ? 'amarillo' : 'verde')}
+          ${k('📦 Chequeos', `${r.stock.chequeos}/${r.stock.esperados}`, `${r.stock.escasos.length} cosas marcadas escasas`, r.stock.chequeos >= r.stock.esperados ? 'verde' : 'rojo')}
+          ${k('🛡️ Garantías', r.garantias.abiertas, `abiertas · ${r.garantias.ingresadas} entraron, ${r.garantias.cerradas} cerradas`, '')}
+          ${k('🎬 Grabación', r.grabacion.hechas, `hechas · ${r.grabacion.tarde} tarde · ${r.grabacion.vencidas} vencidas`, r.grabacion.vencidas ? 'rojo' : r.grabacion.tarde ? 'amarillo' : 'verde', true)}
+        </div>
+        ${r.stock.escasos.length ? `<div class="sec"><h2>Se marcó escaso</h2></div><div class="card"><ul class="lista-simple">${r.stock.escasos.map((e) => `<li><b>${h(e.producto)}</b>${e.veces > 1 ? ` <span class="tag bad">${e.veces} veces</span>` : ''}${e.nota ? ` <small>${h(e.nota)}</small>` : ''}</li>`).join('')}</ul></div>` : ''}
+        <div class="sec"><h2>Por persona</h2></div>
+        <p class="hint" style="margin:-4px 0 8px">% = turnos con checklist completo. 🟢 90% o más · 🟡 70–89% · 🔴 menos de 70%</p>
+        <div class="list">${personas}</div>`;
+    });
+  }
+  ACC['rep-regen'] = () => { if (window.confirm('¿Recalcular este reporte con los datos de ahora? (sirve si se cargó algo tarde)')) vReporte(true); };
 
   /* ================= BLOQUES DE SANTINO ================= */
 

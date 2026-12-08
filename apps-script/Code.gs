@@ -27,12 +27,16 @@ const ESTADOS_GARANTIA = ['Recibido', 'En revisión', 'Enviado al proveedor', 'L
 const GARANTIA_CERRADA = ['Entregado', 'Rechazado'];
 const PIN_EQUIPO_INICIAL = '4276';
 const TIPOS_FIJA = ['diaria', 'semanal', 'stock1', 'stock2', 'grabacion'];
+// Cada tarea diaria se hace al entrar, al salir, o en los dos momentos del turno
+const MOMENTOS = ['Entrada', 'Salida'];
+const MOMENTO_INICIAL = { posnets: 'Salida', papel: 'Entrada', bolsas: 'Entrada', hidrogel: 'Salida', mostrador: 'Salida', local: 'Salida', luces: 'Ambos' };
+const CIERRE_LOCAL = '20:30'; // a esta hora se generan los reportes
 // Nombres viejos del checklist → nombre actual de la tarea fija
 const TAREA_LEGADA = { 'Posnets': 'Posnets con batería y en su base', 'Local': 'Local (pisos, vidrieras, cestos)' };
 
 const HOJAS = {
   Usuarios:     { cols: ['Nombre', 'Rol'], texto: [] },
-  Checklist:    { cols: ['Marca de tiempo', 'Fecha', 'Hora', 'Turno', 'Responsable', 'Tarea', 'Cargó'], texto: ['B', 'C'] },
+  Checklist:    { cols: ['Marca de tiempo', 'Fecha', 'Hora', 'Turno', 'Responsable', 'Tarea', 'Cargó', 'Momento'], texto: ['B', 'C'] },
   Modulos:      { cols: ['Marca de tiempo', 'Fecha', 'Hora', 'Responsable', 'Modelo', 'Falla', 'Duda', 'Foto', 'ID', 'Cargó', 'Cliente', 'Contacto', 'DNI', 'Total', 'Seña', 'Pago'], texto: ['B', 'C', 'L', 'M'] },
   Stock:        { cols: ['Marca de tiempo', 'Fecha', 'Hora', 'Responsable', 'Producto', 'Estado', 'Cantidad', 'Chequeo', 'Nota', 'Cargó'], texto: ['B', 'C', 'G'] },
   Productos:    { cols: ['Producto', 'Grupo'], texto: [] },
@@ -41,8 +45,9 @@ const HOJAS = {
   Novedades:    { cols: ['Marca de tiempo', 'ID', 'Fecha', 'Hora', 'Título', 'Texto', 'Links', 'Autor'], texto: ['C', 'D'] },
   Grabaciones:  { cols: ['Marca de tiempo', 'ID', 'Fecha', 'Título', 'Qué hay que hacer', 'Para cuándo', 'Links', 'Fotos', 'Estado'], texto: ['C', 'F'] },
   GrabTareas:   { cols: ['ID', 'Pedido', 'Tarea', 'Responsable', 'Hecha', 'Hecha por'], texto: ['E'] },
-  TareasFijas:  { cols: ['ID', 'Tarea', 'Detalle', 'Tipo', 'Activa', 'Orden'], texto: [] },
+  TareasFijas:  { cols: ['ID', 'Tarea', 'Detalle', 'Tipo', 'Activa', 'Orden', 'Momento'], texto: [] },
   Organizacion: { cols: ['Marca de tiempo', 'Semana', 'TareaID', 'Día', 'Responsable', 'Cargó'], texto: ['B', 'D'] },
+  Reportes:     { cols: ['Generado', 'Tipo', 'Desde', 'Hasta', 'Datos'], texto: ['C', 'D'] },
 };
 
 const PRODUCTOS_INICIALES = [
@@ -131,7 +136,7 @@ function salida(obj) {
 }
 
 const PUBLICAS = ['usuarios', 'login'];
-const SOLO_ADMIN = ['panel', 'equipo', 'resetPin', 'novedadNueva', 'novedadBorrar', 'grabNuevo', 'grabCerrar', 'grabBorrar', 'fijaNueva', 'fijaQuitar'];
+const SOLO_ADMIN = ['panel', 'equipo', 'resetPin', 'novedadNueva', 'novedadBorrar', 'grabNuevo', 'grabCerrar', 'grabBorrar', 'fijaNueva', 'fijaQuitar', 'reportes', 'reporte'];
 
 const ACCIONES = {
   usuarios: () => ({ ok: true, nombres: usuarios().map(u => u.nombre), equipo: usuarios().filter(u => u.rol !== 'admin').map(u => u.nombre) }),
@@ -166,6 +171,8 @@ const ACCIONES = {
   fijaNueva: fijaNueva,
   fijaQuitar: fijaQuitar,
   panel: panel,
+  reportes: reportes,
+  reporte: reporte,
 };
 
 function rutear(req) {
@@ -282,11 +289,19 @@ function tareasFijas(incluirInactivas) {
     sh.getRange(2, 1, FIJAS_INICIALES.length, 6).setValues(FIJAS_INICIALES.map((f, i) => [f[0], f[1], f[2], f[3], 'SÍ', i + 1]));
   }
   return filas('TareasFijas')
-    .map(r => ({ id: r[0], tarea: r[1], detalle: r[2], tipo: r[3] || 'diaria', activa: r[4] !== 'NO', orden: Number(r[5]) || 99 }))
+    .map(r => ({ id: r[0], tarea: r[1], detalle: r[2], tipo: r[3] || 'diaria', activa: r[4] !== 'NO', orden: Number(r[5]) || 99, momento: ['Entrada', 'Salida', 'Ambos'].indexOf(r[6]) >= 0 ? r[6] : (MOMENTO_INICIAL[r[0]] || 'Ambos') }))
     .filter(f => f.id && f.tarea && (incluirInactivas || f.activa))
     .sort((a, b) => a.orden - b.orden);
 }
 const tareasDiarias = () => tareasFijas().filter(f => f.tipo === 'diaria');
+const tareasDelMomento = (momento) => tareasDiarias().filter(f => f.momento === momento || f.momento === 'Ambos');
+/** Todo lo que hay que tildar en un turno: "Tarea (Entrada)", "Tarea (Salida)". */
+const clavesTurno = () => {
+  const out = [];
+  tareasDiarias().forEach(f => MOMENTOS.forEach(m => { if (f.momento === m || f.momento === 'Ambos') out.push(f.tarea + ' (' + m + ')'); }));
+  return out;
+};
+const validarMomento = (m) => { if (MOMENTOS.indexOf(m) < 0) throw new Error('Momento inválido'); return m; };
 const normTarea = (t) => TAREA_LEGADA[t] || t;
 
 function lunesDe(fecha) {
@@ -361,11 +376,12 @@ function orgSet(req, u) {
 function fijaNueva(req, u) {
   const tarea = txt(req.tarea, 80), detalle = txt(req.detalle, 150);
   const tipo = req.tipo === 'semanal' ? 'semanal' : 'diaria';
+  const momento = ['Entrada', 'Salida', 'Ambos'].indexOf(req.momento) >= 0 ? req.momento : 'Ambos';
   if (!tarea) throw new Error('Falta el nombre de la tarea');
   const todas = tareasFijas(true);
   if (todas.some(f => f.activa && f.tarea.toLowerCase() === tarea.toLowerCase())) throw new Error('Ya existe esa tarea');
   return conLock(() => {
-    hoja('TareasFijas').appendRow([nuevoId(), tarea, detalle, tipo, 'SÍ', todas.reduce((m, f) => Math.max(m, f.orden), 0) + 1]);
+    hoja('TareasFijas').appendRow([nuevoId(), tarea, detalle, tipo, 'SÍ', todas.reduce((m, f) => Math.max(m, f.orden), 0) + 1, tipo === 'diaria' ? momento : '']);
     return org({ semana: req.semana }, u);
   });
 }
@@ -381,7 +397,7 @@ function fijaQuitar(req, u) {
 /** Lo que se registró: checklist, stock y tareas de grabación (para comparar con lo asignado). */
 function datosRegistro() {
   return {
-    checklist: filas('Checklist').map(r => ({ fecha: r[1], hora: r[2], turno: r[3], nombre: r[4], tarea: normTarea(r[5]) })),
+    checklist: filas('Checklist').map(r => ({ fecha: r[1], hora: r[2], turno: r[3], nombre: r[4], tarea: normTarea(r[5]), momento: r[7] || 'Salida' })),
     stock: filas('Stock').map(filaStock),
     tareas: filas('GrabTareas').map(filaTarea),
   };
@@ -446,11 +462,10 @@ function inicio(req, u) {
   const pend = tareas.filter(x => !x.t.hecha);
   const stock = estadoStock();
   const fechasStock = filas('Stock').map(r => r[1]).filter(Boolean).sort();
-  const diarias = tareasDiarias();
   const hoyCk = {};
   TURNOS.forEach(t => {
-    const it = estadoChecklist(now.fecha, t);
-    hoyCk[t] = { hechas: diarias.filter(x => it[x.tarea]).length, total: diarias.length, cerrado: now.hora >= CIERRE[t] };
+    const r = resumenTurno(now.fecha, t);
+    hoyCk[t] = { hechas: r.Entrada.hechas + r.Salida.hechas, total: r.Entrada.total + r.Salida.total, cerrado: now.hora >= CIERRE[t], momentos: r };
   });
   // Organización de hoy
   const asigs = asignaciones();
@@ -475,6 +490,7 @@ function inicio(req, u) {
     },
     novedades: listaNovedades().map(n => n.fecha + ' ' + n.hora),
     organizacion: { cargada: semanaCargada, hoy: hoyOrg, mias: hoyOrg.filter(x => x.responsable === u.nombre).map(x => x.tarea) },
+    reportes: u.rol === 'admin' ? periodosCerrados(now).slice(0, 2).map(p => p.tipo + '|' + p.desde) : [],
   };
 }
 
@@ -485,46 +501,60 @@ function validarTurno(t) {
   return t;
 }
 
-function estadoChecklist(fecha, turno) {
+function estadoChecklist(fecha, turno, momento) {
   const items = {};
   filas('Checklist').forEach(r => {
     const t = normTarea(r[5]);
-    if (r[1] === fecha && r[3] === turno && !items[t]) items[t] = { nombre: r[4], hora: r[2] };
+    if (r[1] === fecha && r[3] === turno && (r[7] || 'Salida') === momento && !items[t]) items[t] = { nombre: r[4], hora: r[2] };
   });
   return items;
 }
 
+/** Cuánto se tildó de cada momento de un turno: { Entrada: {hechas,total}, Salida: {...} }. */
+function resumenTurno(fecha, turno) {
+  const out = {};
+  MOMENTOS.forEach(m => {
+    const it = estadoChecklist(fecha, turno, m);
+    const ts = tareasDelMomento(m);
+    out[m] = { hechas: ts.filter(x => it[x.tarea]).length, total: ts.length };
+  });
+  return out;
+}
+
 function checklistEstado(req) {
   const turno = validarTurno(req.turno);
+  const momento = validarMomento(req.momento || 'Entrada');
   const now = ahora();
   const asigs = asignaciones();
   return {
-    ok: true, fecha: now.fecha, turno,
-    tareas: tareasDiarias().map(f => ({ tarea: f.tarea, detalle: f.detalle, leToca: responsableDe(asigs, f.id, now.fecha) })),
-    items: estadoChecklist(now.fecha, turno),
+    ok: true, fecha: now.fecha, turno, momento,
+    tareas: tareasDelMomento(momento).map(f => ({ tarea: f.tarea, detalle: f.detalle, leToca: responsableDe(asigs, f.id, now.fecha) })),
+    items: estadoChecklist(now.fecha, turno, momento),
+    resumen: resumenTurno(now.fecha, turno),
   };
 }
 
 function checklistMarcar(req, user) {
   const turno = validarTurno(req.turno);
+  const momento = validarMomento(req.momento || 'Entrada');
   const tarea = String(req.tarea || '');
-  if (!tareasDiarias().some(f => f.tarea === tarea)) throw new Error('Tarea inválida');
+  if (!tareasDelMomento(momento).some(f => f.tarea === tarea)) throw new Error('Tarea inválida');
   const { fecha, hora } = ahora();
   const resp = quien(req, user);
+  const mismo = (r) => r[1] === fecha && r[3] === turno && (r[7] || 'Salida') === momento && normTarea(r[5]) === tarea;
   conLock(() => {
     const sh = hoja('Checklist');
     const data = filas('Checklist');
     if (req.hecho) {
-      const ya = data.some(r => r[1] === fecha && r[3] === turno && normTarea(r[5]) === tarea);
-      if (!ya) sh.appendRow([new Date(), fecha, hora, turno, resp, tarea, user.nombre]);
+      if (!data.some(mismo)) sh.appendRow([new Date(), fecha, hora, turno, resp, tarea, user.nombre, momento]);
     } else {
       for (let i = data.length - 1; i >= 0; i--) {
         const r = data[i];
-        if (r[1] === fecha && r[3] === turno && normTarea(r[5]) === tarea && (r[4] === resp || r[4] === user.nombre || r[6] === user.nombre || user.rol === 'admin')) sh.deleteRow(i + 2);
+        if (mismo(r) && (r[4] === resp || r[4] === user.nombre || r[6] === user.nombre || user.rol === 'admin')) sh.deleteRow(i + 2);
       }
     }
   });
-  return checklistEstado({ turno });
+  return checklistEstado({ turno, momento });
 }
 
 /* ============================ MÓDULOS ============================ */
@@ -875,7 +905,7 @@ function panel(req) {
   const fijas = tareasFijas();
   const e = estadoStock();
   const datos = {
-    diarias: fijas.filter(f => f.tipo === 'diaria').map(f => f.tarea),
+    diarias: clavesTurno(),
     checklist: reg.checklist,
     modulos: filas('Modulos').map(filaModulo),
     stock: reg.stock,
@@ -914,7 +944,7 @@ function calcularPanel(desde, now, users, d) {
     if (!enRango(r.fecha)) return;
     const k = r.fecha + '|' + r.turno;
     if (!turnos[k]) turnos[k] = { tareas: {}, nombres: {} };
-    turnos[k].tareas[r.tarea] = true;
+    turnos[k].tareas[r.tarea + ' (' + (r.momento || 'Salida') + ')'] = true;
     turnos[k].nombres[r.nombre] = true;
   });
   const completo = (k) => !!turnos[k] && TAREAS.every(x => turnos[k].tareas[x]);
@@ -1011,6 +1041,142 @@ function calcularPanel(desde, now, users, d) {
     },
     hoy, personas, incompletos, revisiones,
     modulos: mods.slice().reverse(),
+  };
+}
+
+/* ============================ REPORTES (solo admin) ============================ */
+
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const ddmm = (f) => f.slice(8, 10) + '/' + f.slice(5, 7);
+const ultimoDiaMes = (f) => { const p = f.split('-').map(Number); return new Date(Date.UTC(p[0], p[1], 0)).toISOString().slice(0, 10); };
+const cerro = (fecha, now) => fecha < now.fecha || (fecha === now.fecha && now.hora >= CIERRE_LOCAL);
+
+/**
+ * Períodos ya cerrados, del más nuevo al más viejo:
+ * semana = lunes a sábado (se cierra el sábado 20:30); mes = hasta el último día (20:30).
+ */
+function periodosCerrados(now) {
+  const fechas = filas('Checklist').map(r => r[1]).concat(filas('Modulos').map(r => r[1]), filas('Stock').map(r => r[1]))
+    .filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort();
+  const inicio = fechas[0] || now.fecha;
+  const out = [];
+  for (let lun = lunesDe(inicio); lun <= now.fecha; lun = sumarDias(lun, 7)) {
+    const sab = sumarDias(lun, 5);
+    if (cerro(sab, now)) out.push({ tipo: 'semanal', desde: lun, hasta: sab, titulo: 'Semana del ' + ddmm(lun) + ' al ' + ddmm(sab) });
+  }
+  for (let ini = inicio.slice(0, 8) + '01'; ini <= now.fecha; ini = sumarDias(ultimoDiaMes(ini), 1)) {
+    const fin = ultimoDiaMes(ini);
+    const m = Number(ini.slice(5, 7)) - 1;
+    if (cerro(fin, now)) out.push({ tipo: 'mensual', desde: ini, hasta: fin, titulo: MESES[m].charAt(0).toUpperCase() + MESES[m].slice(1) + ' ' + ini.slice(0, 4) });
+  }
+  return out.sort((a, b) => (b.hasta + b.tipo).localeCompare(a.hasta + a.tipo));
+}
+
+function reportes() {
+  const guardados = filas('Reportes').map(r => r[1] + '|' + r[2]);
+  return { ok: true, items: periodosCerrados(ahora()).map(p => Object.assign(p, { generado: guardados.indexOf(p.tipo + '|' + p.desde) >= 0 })) };
+}
+
+/** Devuelve el reporte de un período cerrado. Se guarda la primera vez; con regenerar se recalcula. */
+function reporte(req) {
+  const p = periodosCerrados(ahora()).find(x => x.tipo === req.tipo && x.desde === req.desde);
+  if (!p) throw new Error('Ese reporte todavía no está disponible');
+  return conLock(() => {
+    const sh = hoja('Reportes');
+    const data = filas('Reportes');
+    const i = data.findIndex(r => r[1] === p.tipo && r[2] === p.desde);
+    if (i >= 0 && !req.regenerar) return { ok: true, reporte: JSON.parse(data[i][4]) };
+    const rep = calcularReporte(p);
+    if (i >= 0) sh.getRange(i + 2, 1, 1, 5).setValues([[new Date(), p.tipo, p.desde, p.hasta, JSON.stringify(rep)]]);
+    else sh.appendRow([new Date(), p.tipo, p.desde, p.hasta, JSON.stringify(rep)]);
+    return { ok: true, reporte: rep };
+  });
+}
+
+function calcularReporte(p) {
+  const desde = p.desde, hasta = p.hasta;
+  const now = { fecha: hasta, hora: '23:59' };
+  const enR = (f) => f >= desde && f <= hasta;
+  const reg = datosRegistro();
+  const fijas = tareasFijas();
+  const modulos = filas('Modulos').map(filaModulo);
+  const garantias = filas('Garantias').map(filaGarantia);
+  const org = evaluarOrg(desde, hasta, now, fijas, asignaciones(), reg).personas;
+  const panelP = calcularPanel(desde, now, usuarios(), {
+    diarias: clavesTurno(), checklist: reg.checklist, modulos, stock: reg.stock, garantias, tareas: reg.tareas,
+    pedidos: filas('Grabaciones').map(r => ({ id: r[1], para: r[5] })), org,
+  });
+
+  // Módulos y plata
+  const mods = modulos.filter(m => enR(m.fecha));
+  const conCli = mods.filter(m => m.cliente);
+  const plata = {
+    total: conCli.reduce((s, m) => s + m.total, 0),
+    cobrado: conCli.reduce((s, m) => s + (m.pago === 'Pagado' ? m.total : m.sena), 0),
+    aCobrar: conCli.reduce((s, m) => s + m.saldo, 0),
+  };
+
+  // Stock: chequeos hechos vs. esperados (2 por semana) y lo que se marcó escaso
+  const st = reg.stock.filter(s => enR(s.fecha));
+  const semanas = [];
+  for (let f = lunesDe(desde); f <= hasta; f = sumarDias(f, 7)) semanas.push(f);
+  const hechos = {};
+  st.forEach(s => { if (s.chequeo) hechos[lunesDe(s.fecha) + '|' + s.chequeo] = true; });
+  const escasos = {};
+  st.forEach(s => {
+    if (s.estado !== 'Escaso' && s.estado !== 'Algo escaso') return;
+    const e = escasos[s.producto] = escasos[s.producto] || { producto: s.producto, veces: 0, nota: '' };
+    e.veces++;
+    if (s.nota) e.nota = s.nota;
+  });
+
+  // Garantías
+  const cierreDe = (g) => {
+    const l = String(g.historial || '').split('\n').filter(x => / (Entregado|Rechazado)( —|$)/.test(x)).pop();
+    return l ? l.slice(0, 10) : '';
+  };
+  const gar = {
+    ingresadas: garantias.filter(g => enR(g.fecha)).length,
+    cerradas: garantias.filter(g => enR(cierreDe(g))).length,
+    abiertas: garantias.filter(g => g.fecha <= hasta && !(cierreDe(g) && cierreDe(g) <= hasta)).length,
+  };
+
+  // Por persona
+  const personas = panelP.personas.map(x => ({
+    nombre: x.nombre, color: x.color, pct: x.pct,
+    checklist: x.checklist, organizacion: x.organizacion, modulos: x.modulos.cargados, conDuda: x.modulos.conDuda,
+    stock: x.stock.revisiones, garantias: x.garantias.cargadas, grabacion: x.grabacion,
+  }));
+  const sumO = personas.reduce((a, x) => ({ asig: a.asig + x.organizacion.asignadas, cump: a.cump + x.organizacion.cumplidas }), { asig: 0, cump: 0 });
+  const grab = personas.reduce((a, x) => ({ hechas: a.hechas + x.grabacion.hechas, tarde: a.tarde + x.grabacion.tarde, vencidas: a.vencidas + x.grabacion.vencidas }), { hechas: 0, tarde: 0, vencidas: 0 });
+  const r = panelP.resumen;
+  const pct = (a, b) => (b ? Math.round(a * 100 / b) : null);
+
+  // Lo importante, en criollo
+  const destacados = [];
+  const conDatos = personas.filter(x => x.pct != null).sort((a, b) => b.pct - a.pct);
+  if (r.pct != null) destacados.push(`Checklist: ${r.pct}% de los turnos completos (${r.turnosCompletos} de ${r.turnosEvaluados}).`);
+  if (conDatos.length && conDatos[0].pct >= 70) destacados.push(`Mejor cumplimiento: ${conDatos[0].nombre} (${conDatos[0].pct}%).`);
+  const flojos = conDatos.filter(x => x.pct < 70);
+  if (flojos.length) destacados.push(`Atención (checklist debajo de 70%): ${flojos.map(x => x.nombre + ' ' + x.pct + '%').join(', ')}.`);
+  if (sumO.asig) destacados.push(`Organización: ${sumO.cump} de ${sumO.asig} tareas asignadas las hizo quien le tocaba (${pct(sumO.cump, sumO.asig)}%).`);
+  destacados.push(`Módulos: ${mods.length} cargados, ${r.conDuda} con duda.`);
+  if (plata.aCobrar) destacados.push(`Quedan $ ${plata.aCobrar.toLocaleString('es-AR')} a cobrar de módulos.`);
+  destacados.push(`Stock: ${Object.keys(hechos).length} de ${semanas.length * 2} chequeos hechos.`);
+  if (Object.keys(escasos).length) destacados.push(`Se marcó escaso: ${Object.keys(escasos).slice(0, 5).join(', ')}${Object.keys(escasos).length > 5 ? '…' : ''}.`);
+  if (gar.abiertas) destacados.push(`Garantías: ${gar.abiertas} abiertas al cierre.`);
+  if (grab.tarde || grab.vencidas) destacados.push(`Grabación: ${grab.tarde} tareas entregadas tarde, ${grab.vencidas} vencidas sin hacer.`);
+
+  return {
+    tipo: p.tipo, titulo: p.titulo, desde, hasta, generado: ahora().fecha + ' ' + ahora().hora,
+    destacados,
+    checklist: { pct: r.pct, completos: r.turnosCompletos, evaluados: r.turnosEvaluados, incompletos: panelP.incompletos.length },
+    organizacion: { asignadas: sumO.asig, cumplidas: sumO.cump, pct: pct(sumO.cump, sumO.asig) },
+    modulos: { cargados: mods.length, conDuda: r.conDuda, conCliente: conCli.length, plata },
+    stock: { chequeos: Object.keys(hechos).length, esperados: semanas.length * 2, escasos: Object.keys(escasos).map(k => escasos[k]) },
+    garantias: gar,
+    grabacion: grab,
+    personas,
   };
 }
 

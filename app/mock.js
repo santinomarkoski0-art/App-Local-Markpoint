@@ -2,9 +2,9 @@
    Corre el MISMO apps-script/Code.gs dentro del navegador, con Google Sheets/Drive simulados
    y guardados en localStorage. Así la prueba local usa exactamente la lógica real.
    PINs de prueba: empleados 4276 · Santino 0000 (solo acá; el real vive en el Apps Script).
-   Para empezar de cero: localStorage.removeItem('mp_mock_v5') y recargar. */
+   Para empezar de cero: localStorage.removeItem('mp_mock_v6') y recargar. */
 (() => {
-  const KEY = 'mp_mock_v5';
+  const KEY = 'mp_mock_v6';
   const TZ = 'America/Argentina/Buenos_Aires';
   let st;
   try { st = JSON.parse(localStorage.getItem(KEY)); } catch { st = null; }
