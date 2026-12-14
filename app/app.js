@@ -208,11 +208,11 @@
     inicio: () => (esAdmin() ? vInicioAdmin() : vInicio()),
     checklist: vChecklist, modulos: vModulos, stock: vStock,
     garantias: vGarantias, grabacion: vGrabacion, novedades: vNovedades, pin: vPin,
-    organizacion: vOrg, manual: vManual,
-    'grab-nuevo': vGrabNuevo,
+    organizacion: vOrg, manual: vManual, guion: vGuion,
+    'grab-nuevo': vGrabNuevo, 'a-guiones': vAGuiones, 'a-guion-cargar': vAGuionCargar,
     'a-modulos': vAModulos, 'a-metricas': vAMetricas, 'a-stock': vAStock, 'a-equipo': vAEquipo, reportes: vReportes, reporte: vReporte,
   };
-  const SOLO_ADMIN = ['grab-nuevo', 'a-modulos', 'a-metricas', 'a-stock', 'a-equipo', 'reportes', 'reporte'];
+  const SOLO_ADMIN = ['grab-nuevo', 'a-guiones', 'a-guion-cargar', 'a-modulos', 'a-metricas', 'a-stock', 'a-equipo', 'reportes', 'reporte'];
 
   function ir(r) {
     if (location.hash === '#' + r) render();
@@ -446,8 +446,14 @@
       const g = j.grabacion;
       set('e-grab', g.pendientes ? `${g.mias} tuya${g.mias === 1 ? '' : 's'} · ${g.libres} sin asignar` : 'Nada pendiente', g.libres || g.mias ? 't-warn' : '');
       const nuevas = j.novedades.filter((x) => x > vistasNovedades()).length;
-      set('e-nov', nuevas ? plural(nuevas, 'nueva') : 'Al día', nuevas ? 't-bad' : '');
-      if (nuevas) $('#nov-aviso').innerHTML = `<button class="banner-nov" data-act="ir" data-to="novedades">📣 Tenés ${plural(nuevas, 'novedad nueva', 'novedades nuevas')}</button>`;
+      const gNuevos = (j.guiones && j.guiones.nuevos) || 0;
+      set('e-nov', gNuevos ? plural(gNuevos, 'guion nuevo', 'guiones nuevos') : nuevas ? plural(nuevas, 'nueva') : 'Al día', gNuevos || nuevas ? 't-bad' : '');
+      const tNov = $('#e-nov') && $('#e-nov').closest('.tile');
+      if (tNov && gNuevos + nuevas) tNov.insertAdjacentHTML('beforeend', `<span class="badge" aria-label="${gNuevos + nuevas} sin ver">${gNuevos + nuevas}</span>`);
+      const avisos = [];
+      if (gNuevos) avisos.push(`<button class="banner-nov" data-act="ir" data-to="novedades">🎬 Tenés ${plural(gNuevos, 'guion nuevo', 'guiones nuevos')} para grabar</button>`);
+      if (nuevas) avisos.push(`<button class="banner-nov" data-act="ir" data-to="novedades">📣 Tenés ${plural(nuevas, 'novedad nueva', 'novedades nuevas')}</button>`);
+      $('#nov-aviso').innerHTML = avisos.join('');
       const o = j.organizacion;
       $('#hoy-toca').innerHTML = !o.cargada
         ? '<button class="banner-org falta" data-act="ir" data-to="organizacion">🗓️ Falta organizar la semana: <b>dividan las tareas fijas</b> (2 minutos)</button>'
@@ -497,6 +503,7 @@
           <button class="bloque" data-act="ir" data-to="a-stock"><span>📦</span><b>Stock</b><small>Chequeos de la semana y faltantes</small></button>
           <button class="bloque" data-act="ir" data-to="garantias"><span>🛡️</span><b>Garantías</b><small>Productos en garantía y su estado</small></button>
           <button class="bloque" data-act="ir" data-to="grabacion"><span>🎬</span><b>Grabación</b><small>Pedidos de contenido y resultados</small></button>
+          <button class="bloque" data-act="ir" data-to="a-guiones"><span>🎞️</span><b>Guiones</b><small>${j.guiones ? `${plural(j.guiones.borradores || 0, 'borrador', 'borradores')} · ${plural(j.guiones.publicados, 'publicado')} · ${plural(j.guiones.grabados || 0, 'grabado')}` : 'Cargar documento y publicar'}</small></button>
           <button class="bloque" data-act="ir" data-to="novedades"><span>📣</span><b>Novedades</b><small>${plural(j.novedades.length, 'publicada')} · cargar links e info</small></button>
           <button class="bloque" data-act="ir" data-to="reportes"><span>📈</span><b>Reportes</b><small>Semanal (sábado 20:30) y mensual (último día)</small></button>
           <button class="bloque" data-act="ir" data-to="a-equipo"><span>👥</span><b>Equipo y PINs</b><small>Resetear el PIN de alguien</small></button>
@@ -1204,8 +1211,13 @@
           <label>Links <textarea name="links" rows="3" placeholder="Un link por renglón. Podés ponerle nombre:&#10;Promo navidad | https://..."></textarea></label>
           <button class="btn primary" type="submit" id="nov-ok">Publicar</button>
         </form>
-        <div class="sec"><h2>Publicadas</h2></div>` : ''}
+        <button class="btn" data-act="ir" data-to="a-guiones" style="margin-top:12px">🎞️ Guiones: cargar y publicar</button>
+        <div class="sec"><h2>Publicadas</h2></div>` : `
+        <div class="sec"><h2 id="gui-h">🎬 Guiones para grabar</h2></div>
+        <div class="list" id="gui-list">${cargando}</div>
+        <div class="sec"><h2>📣 Avisos</h2></div>`}
       <div class="list" id="nov-list">${cargando}</div>`);
+    if (!esAdmin()) cargar('guiones', {}, '#gui-list', (j) => { gs.items = j.items; gs.hoy = j.hoy; pintarGuionesEquipo(); });
     if (esAdmin()) {
       $('#nov-form').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -1240,6 +1252,466 @@
     if (!window.confirm('¿Borrar esta novedad?')) return;
     try { const j = await api('novedadBorrar', { id: b.dataset.id }); pintarNovedades(j.items); toast('Borrada', 'ok'); }
     catch (e) { toast(e.message, 'err'); }
+  };
+
+  /* ================= GUIONES ================= */
+  /*
+   * Santino carga un documento (.md, .txt, .docx o texto pegado). Cada guion empieza en un título "###"
+   * y llega hasta el próximo título. Lo que está antes del primer "###" o bajo un "##" se ignora.
+   * Se guardan como borrador; publicados los ven los chicos en Novedades.
+   */
+
+  let gs = { items: [], hoy: '', sel: new Set() };
+  let guionSel = load('mp_guion_sel');
+  let carga = null; // { guiones: [{ titulo, contenido }] } mientras Santino revisa lo detectado
+
+  const limpiarTitulo = (t) => String(t).replace(/\s+#+\s*$/, '').replace(/\*\*|__/g, '').trim();
+
+  /** Separa el documento en guiones: [{ titulo, contenido }] */
+  function separarGuiones(texto) {
+    const out = [];
+    let act = null;
+    String(texto || '').replace(/\r\n?/g, '\n').split('\n').forEach((l) => {
+      const m = /^\s{0,3}(#{1,3})\s+(.*)$/.exec(l);
+      if (m) {
+        if (act) out.push(act);
+        act = m[1].length === 3 ? { titulo: limpiarTitulo(m[2]), lineas: [] } : null;
+        return;
+      }
+      if (act) act.lineas.push(l);
+    });
+    if (act) out.push(act);
+    return out.filter((g) => g.titulo).map((g) => ({ titulo: g.titulo, contenido: g.lineas.join('\n').trim() }));
+  }
+
+  /* ---- .docx → markdown (el .docx es un zip; se lee word/document.xml) ---- */
+
+  async function inflar(datos) {
+    const s = new Blob([datos]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  }
+  async function leerDocx(file) {
+    if (!('DecompressionStream' in window)) throw new Error('Este celu no puede abrir .docx. Abrí el documento, copiá todo el texto y pegalo abajo.');
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const dv = new DataView(buf.buffer);
+    let fin = -1;
+    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { fin = i; break; }
+    if (fin < 0) throw new Error('No pude leer el .docx. Probá pegando el texto.');
+    let p = dv.getUint32(fin + 16, true);
+    const total = dv.getUint16(fin + 10, true);
+    const dec = new TextDecoder();
+    for (let k = 0; k < total; k++) {
+      const metodo = dv.getUint16(p + 10, true), comp = dv.getUint32(p + 20, true);
+      const ln = dv.getUint16(p + 28, true), le = dv.getUint16(p + 30, true), lc = dv.getUint16(p + 32, true);
+      const off = dv.getUint32(p + 42, true);
+      if (dec.decode(buf.subarray(p + 46, p + 46 + ln)) === 'word/document.xml') {
+        const ini = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
+        const datos = buf.subarray(ini, ini + comp);
+        return docxAMarkdown(dec.decode(metodo === 0 ? datos : await inflar(datos)));
+      }
+      p += 46 + ln + le + lc;
+    }
+    throw new Error('El .docx no tiene texto. Probá pegando el texto.');
+  }
+  function docxAMarkdown(xml) {
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const hijos = (el, n) => Array.from(el.childNodes).filter((x) => x.localName === n);
+    const val = (el) => (el ? el.getAttributeNS(W, 'val') || el.getAttribute('w:val') || '' : '');
+    const negrita = (r) => {
+      const rp = hijos(r, 'rPr')[0];
+      const b = rp && hijos(rp, 'b')[0];
+      return !!b && !['0', 'false'].includes(val(b));
+    };
+    function textoParrafo(pEl) {
+      const partes = [];
+      const recorrer = (el) => Array.from(el.childNodes).forEach((n) => {
+        if (n.localName === 'r') {
+          let t = '';
+          Array.from(n.childNodes).forEach((x) => {
+            if (x.localName === 't') t += x.textContent;
+            else if (x.localName === 'tab') t += ' ';
+            else if (x.localName === 'br') t += '\n';
+          });
+          if (t) partes.push({ t, b: negrita(n) });
+        } else if (['hyperlink', 'ins', 'smartTag', 'sdt', 'sdtContent', 'fldSimple'].includes(n.localName)) recorrer(n);
+      });
+      recorrer(pEl);
+      const juntas = [];
+      partes.forEach((x) => { const u = juntas[juntas.length - 1]; if (u && u.b === x.b) u.t += x.t; else juntas.push({ ...x }); });
+      return juntas.map((x) => (x.b && x.t.trim() ? x.t.replace(/^(\s*)(.*?)(\s*)$/s, '$1**$2**$3') : x.t)).join('');
+    }
+    function parrafo(pEl) {
+      const pPr = hijos(pEl, 'pPr')[0];
+      const estilo = val(pPr && hijos(pPr, 'pStyle')[0]);
+      const lista = (pPr && hijos(pPr, 'numPr').length) || /list|lista|vi[ñn]eta/i.test(estilo);
+      let t = textoParrafo(pEl);
+      const nivel = /(?:heading|t[íi]?tulo)\s*(\d)/i.exec(estilo);
+      if (nivel && t.trim() && !/^#/.test(t)) return '#'.repeat(Math.min(6, Number(nivel[1]))) + ' ' + t.replace(/\*\*/g, '').trim();
+      if (/^title$/i.test(estilo) && t.trim()) return '# ' + t.replace(/\*\*/g, '').trim();
+      if (lista && t.trim()) t = '- ' + t.trim();
+      return t;
+    }
+    function tabla(tbl) {
+      const filasT = hijos(tbl, 'tr').map((tr) => hijos(tr, 'tc').map((tc) => hijos(tc, 'p').map(textoParrafo).filter((x) => x.trim()).join(' <br> ').replace(/\|/g, '/').replace(/\n/g, ' <br> ')));
+      if (!filasT.length) return '';
+      const linea = (c) => '| ' + c.join(' | ') + ' |';
+      return [linea(filasT[0]), linea(filasT[0].map(() => '---'))].concat(filasT.slice(1).map(linea)).join('\n');
+    }
+    const body = doc.getElementsByTagNameNS(W, 'body')[0];
+    if (!body) throw new Error('No pude leer el .docx. Probá pegando el texto.');
+    const bloques = [];
+    Array.from(body.childNodes).forEach((n) => {
+      if (n.localName === 'p') bloques.push(parrafo(n));
+      else if (n.localName === 'tbl') bloques.push(tabla(n));
+      else if (n.localName === 'sdt') Array.from(n.getElementsByTagNameNS(W, 'p')).forEach((p) => bloques.push(parrafo(p)));
+    });
+    return bloques.join('\n\n').replace(/\n{3,}/g, '\n\n');
+  }
+
+  /* ---- markdown del guion → HTML para el celu (la tabla se muestra como tarjetas, una por toma) ---- */
+
+  function enLinea(t) {
+    return textoConLinks(t)
+      .replace(/&lt;br\s*\/?&gt;/gi, '<br>')
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+      .replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s).,;:!?]|$)/g, '$1<i>$2</i>');
+  }
+  const celdas = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+  function tablaHTML(lineas) {
+    const filasT = lineas.filter((l) => !/^\|?\s*:?-{2,}/.test(l.trim())).map(celdas);
+    if (!filasT.length) return '';
+    const [cab, ...cuerpo] = filasT;
+    if (!cuerpo.length) return `<p>${cab.map(enLinea).join(' · ')}</p>`;
+    return `<div class="g-filas">${cuerpo.map((f, i) => `
+      <div class="g-fila">
+        <div class="g-n">${h(cab[0] || 'Toma')} ${i + 1}</div>
+        <div class="g-frase">${enLinea(f[0] || '')}</div>
+        ${cab.slice(1).map((c, j) => (f[j + 1] ? `<div class="g-campo"><span>${h(c)}</span>${enLinea(f[j + 1])}</div>` : '')).join('')}
+      </div>`).join('')}</div>`;
+  }
+  function guionHTML(md) {
+    const lineas = String(md || '').replace(/\r\n?/g, '\n').split('\n');
+    const out = [];
+    let par = [], lista = null, tabla = [];
+    const cerrarPar = () => { if (par.length) out.push(`<p>${par.map(enLinea).join('<br>')}</p>`); par = []; };
+    const cerrarLista = () => { if (lista) out.push(`<${lista.tipo}>${lista.items.map((x) => `<li>${enLinea(x)}</li>`).join('')}</${lista.tipo}>`); lista = null; };
+    const cerrarTabla = () => { if (tabla.length) out.push(tablaHTML(tabla)); tabla = []; };
+    lineas.forEach((l) => {
+      const t = l.trim();
+      if (t.startsWith('|')) { cerrarPar(); cerrarLista(); tabla.push(t); return; }
+      cerrarTabla();
+      if (!t) { cerrarPar(); return; }
+      let m;
+      if ((m = /^#{1,6}\s+(.*)$/.exec(t))) { cerrarPar(); cerrarLista(); out.push(`<h4>${enLinea(m[1].replace(/\s+#+$/, ''))}</h4>`); return; }
+      if (/^(-{3,}|\*{3,}|_{3,})$/.test(t)) { cerrarPar(); cerrarLista(); out.push('<hr>'); return; }
+      if ((m = /^([-*•]|\d+[.)])\s+(.*)$/.exec(t))) {
+        cerrarPar();
+        const tipo = /\d/.test(m[1]) ? 'ol' : 'ul';
+        if (lista && lista.tipo !== tipo) cerrarLista();
+        if (!lista) lista = { tipo, items: [] };
+        lista.items.push(m[2]);
+        return;
+      }
+      cerrarLista();
+      par.push(t);
+    });
+    cerrarTabla(); cerrarPar(); cerrarLista();
+    return `<div class="g-md">${out.join('') || '<p class="hint">Este guion no tiene texto.</p>'}</div>`;
+  }
+
+  /* ---- etiquetas de fechas y estado ---- */
+
+  function tagsGuion(g, hoy) {
+    const t = [];
+    if (esAdmin() && g.estado === 'borrador') t.push('<span class="tag gris">Borrador</span>');
+    if (g.estado === 'grabado') t.push(`<span class="tag ok">✓ Grabado${g.grabadoPor ? ' por ' + (g.grabadoPor === S.nombre ? 'vos' : h(g.grabadoPor)) : ''}</span>`);
+    else if (esAdmin() && g.estado === 'publicado') t.push('<span class="tag mas">Publicado</span>');
+    if (!esAdmin() && !g.visto) t.push('<span class="tag bad">Nuevo</span>');
+    if (g.grabar && g.estado !== 'grabado') t.push(`<span class="tag ${g.grabar < hoy ? 'bad' : g.grabar <= sumarDias(hoy, 2) ? 'warn' : 'mas'}">🎥 Grabar antes del ${fFecha(g.grabar)}</span>`);
+    if (g.subir) t.push(`<span class="tag gris">📲 Sale el ${fFecha(g.subir)}</span>`);
+    return t.join('');
+  }
+
+  function filaGuionHTML(g, hoy, conCheck) {
+    const nuevo = !esAdmin() && !g.visto;
+    const sub = esAdmin()
+      ? (g.estado === 'borrador' ? 'Sin publicar' : `Publicado ${fStamp(g.publicado)}`) + (g.vistoPor && g.vistoPor.length ? ` · lo vieron ${g.vistoPor.length}` : '')
+      : (g.publicado ? `Publicado ${fStamp(g.publicado)}` : '');
+    return `<div class="card gl ${nuevo ? 'nuevo' : ''} ${g.estado === 'grabado' ? 'grabado' : ''}">
+      ${conCheck ? `<label class="gsel" aria-label="Elegir"><input type="checkbox" data-gsel="${h(g.id)}" ${gs.sel.has(g.id) ? 'checked' : ''}></label>` : ''}
+      <button class="gl-b" data-act="guion-abrir" data-id="${h(g.id)}">
+        ${nuevo ? '<i class="punto" aria-label="Nuevo"></i>' : ''}
+        <span class="gl-tx"><b>${h(g.titulo)}</b>${sub ? `<small>${h(sub)}</small>` : ''}<span class="g-tags">${tagsGuion(g, hoy)}</span></span>
+        <span class="flecha" aria-hidden="true">›</span>
+      </button>
+    </div>`;
+  }
+
+  ACC['guion-abrir'] = (b) => { guionSel = b.dataset.id; save('mp_guion_sel', guionSel); ir('guion'); };
+
+  /* ---- lista para los chicos (dentro de Novedades) ---- */
+
+  function pintarGuionesEquipo() {
+    const el = $('#gui-list');
+    if (!el) return;
+    const n = gs.items.filter((g) => !g.visto).length;
+    const hdr = $('#gui-h');
+    if (hdr) hdr.innerHTML = `🎬 Guiones para grabar ${n ? `<span class="tag bad">${plural(n, 'nuevo')}</span>` : ''}`;
+    el.innerHTML = gs.items.map((g) => filaGuionHTML(g, gs.hoy, false)).join('')
+      || '<div class="vacio">Todavía no hay guiones publicados.</div>';
+  }
+
+  /* ---- guion completo (chicos y Santino) ---- */
+
+  function vGuion() {
+    pantalla('Guion', `<div id="g1">${cargando}</div>`);
+    const abrir = (g) => {
+      pintarGuion(g);
+      if (!esAdmin() && !g.visto) {
+        g.visto = true;
+        api('guionVisto', { id: g.id }).catch(() => {});
+      }
+    };
+    const desdeCache = guionActual();
+    if (desdeCache) return abrir(desdeCache);
+    cargar('guiones', {}, '#g1', (j) => {
+      gs.items = j.items; gs.hoy = j.hoy;
+      const g = guionActual();
+      if (!g) { $('#g1').innerHTML = '<div class="vacio">Este guion ya no está publicado.</div>'; return; }
+      abrir(g);
+    });
+  }
+
+  function pintarGuion(g) {
+    const hoy = gs.hoy || ahoraAR().fecha;
+    let acciones = '';
+    if (!esAdmin()) {
+      acciones = g.estado === 'grabado'
+        ? `<div class="banner">✓ Grabado por ${g.grabadoPor === S.nombre ? 'vos' : h(g.grabadoPor)} · ${h(fStamp(g.grabadoEn))}</div>
+           ${[S.nombre, respActual()].includes(g.grabadoPor) ? `<button class="link" data-act="guion-grab" data-v="0">Me equivoqué, todavía no lo grabé</button>` : ''}`
+        : `${selResp()}<button class="btn primary grande" data-act="guion-grab" data-v="1">🎥 Ya lo grabé</button>`;
+    } else {
+      const vistos = (g.vistoPor || []).map((v) => `${h(v.nombre)} <small>${h(fStamp(v.cuando))}</small>`);
+      acciones = `
+        <div class="card form g-admin">
+          ${g.estado === 'grabado'
+            ? `<div class="banner">✓ Grabado por ${h(g.grabadoPor)} · ${h(fStamp(g.grabadoEn))}</div><button class="btn small" data-act="guion-grab" data-v="0">↩️ Marcar como no grabado</button>`
+            : ''}
+          <div class="dos">
+            <label>Grabar antes del <input type="date" id="g-grabar" value="${h(g.grabar)}"></label>
+            <label>Para subir el día <input type="date" id="g-subir" value="${h(g.subir)}"></label>
+          </div>
+          <button class="btn small" data-act="guion-fechas">💾 Guardar fechas</button>
+          ${g.estado === 'borrador'
+            ? '<button class="btn primary" data-act="guion-pub" data-v="1">📣 Publicar para el equipo</button>'
+            : `<p class="hint">Publicado ${h(fStamp(g.publicado))}</p><button class="btn" data-act="guion-pub" data-v="0">🙈 Despublicar</button>`}
+          ${g.estado !== 'borrador' ? `<div class="lbl">👀 Lo vieron (${vistos.length})</div><p class="vistos">${vistos.join(' · ') || 'Nadie todavía'}</p>` : ''}
+          <button class="link peligro-txt" data-act="guion-borrar">🗑️ Borrar este guion</button>
+        </div>`;
+    }
+    $('#g1').innerHTML = `
+      <article class="guion">
+        <h2 class="g-tit">${h(g.titulo)}</h2>
+        <div class="g-tags">${tagsGuion(Object.assign({}, g, { visto: true }), hoy)}</div>
+        ${guionHTML(g.contenido)}
+      </article>
+      ${acciones}`;
+  }
+
+  async function accionGuion(action, data, ok) {
+    try {
+      const j = await api(action, data);
+      gs.items = j.items; gs.hoy = j.hoy;
+      if (ok) toast(ok, 'ok');
+      return j;
+    } catch (e) { toast(e.message, 'err'); return null; }
+  }
+  const guionActual = () => gs.items.find((x) => x.id === guionSel);
+
+  ACC['guion-grab'] = async (b) => {
+    const g = guionActual();
+    if (!g) return;
+    const grabado = b.dataset.v === '1';
+    if (!grabado && !window.confirm('¿Desmarcar "ya lo grabé"?')) return;
+    b.disabled = true;
+    const v = vista;
+    const j = await accionGuion('guionGrabado', conResp({ id: g.id, grabado }), grabado ? '¡Bien! Quedó marcado como grabado 🎬' : 'Desmarcado');
+    if (v !== vista) return;
+    const n = j && j.items.find((x) => x.id === g.id);
+    if (n) pintarGuion(Object.assign(n, { visto: true })); else b.disabled = false;
+  };
+  ACC['guion-fechas'] = async () => {
+    const g = guionActual();
+    if (!g) return;
+    const v = vista;
+    const j = await accionGuion('guionFechas', { id: g.id, grabar: $('#g-grabar').value, subir: $('#g-subir').value }, 'Fechas guardadas');
+    if (j && v === vista) pintarGuion(guionActual());
+  };
+  ACC['guion-pub'] = async (b) => {
+    const g = guionActual();
+    if (!g) return;
+    const publicar = b.dataset.v === '1';
+    if (!publicar && !window.confirm('¿Despublicar? El equipo deja de verlo.')) return;
+    const v = vista;
+    const j = await accionGuion('guionesPublicar', { ids: [g.id], publicar }, publicar ? 'Publicado para el equipo 📣' : 'Despublicado');
+    if (j && v === vista) pintarGuion(guionActual());
+  };
+  ACC['guion-borrar'] = async () => {
+    const g = guionActual();
+    if (!g || !window.confirm(`¿Borrar "${g.titulo}"? No se puede deshacer.`)) return;
+    const j = await accionGuion('guionBorrar', { id: g.id }, 'Guion borrado');
+    if (j) ir('a-guiones');
+  };
+
+  /* ---- Santino: lista con selección para publicar ---- */
+
+  function vAGuiones() {
+    gs.sel = new Set();
+    pantalla('Guiones', `
+      <button class="btn primary" data-act="ir" data-to="a-guion-cargar">📄 Cargar documento</button>
+      <div id="ag">${cargando}</div>`, { extra: '<button class="ico" data-act="reintentar" aria-label="Actualizar">↻</button>' });
+    cargar('guiones', {}, '#ag', (j) => { gs.items = j.items; gs.hoy = j.hoy; pintarAGuiones(); });
+  }
+
+  function pintarAGuiones() {
+    const el = $('#ag');
+    if (!el) return;
+    gs.sel = new Set([...gs.sel].filter((id) => gs.items.some((g) => g.id === id)));
+    const borr = gs.items.filter((g) => g.estado === 'borrador');
+    const pub = gs.items.filter((g) => g.estado !== 'borrador');
+    const selB = borr.filter((g) => gs.sel.has(g.id)).length;
+    const selP = pub.filter((g) => gs.sel.has(g.id)).length;
+    const grupo = (titulo, lista, vacio) => `
+      <div class="sec"><h2>${titulo} <span>(${lista.length})</span></h2>
+        ${lista.length ? `<button class="chip-btn" data-act="gsel-todos" data-e="${titulo === 'Borradores' ? 'b' : 'p'}">Tildar todos</button>` : ''}</div>
+      <div class="list">${lista.map((g) => filaGuionHTML(g, gs.hoy, true)).join('') || `<div class="vacio">${vacio}</div>`}</div>`;
+    el.innerHTML = `
+      ${grupo('Borradores', borr, 'No hay borradores. Cargá un documento.')}
+      ${grupo('Publicados', pub, 'Todavía no publicaste ninguno.')}
+      ${gs.sel.size ? `<div class="acciones-fijas">
+        ${selB ? `<button class="btn primary" data-act="gsel-pub" data-v="1">📣 Publicar para el equipo (${selB})</button>` : ''}
+        ${selP ? `<button class="btn" data-act="gsel-pub" data-v="0">🙈 Despublicar (${selP})</button>` : ''}
+      </div>` : ''}`;
+  }
+  document.addEventListener('change', (e) => {
+    if (!e.target.matches('[data-gsel]')) return;
+    const id = e.target.dataset.gsel;
+    if (e.target.checked) gs.sel.add(id); else gs.sel.delete(id);
+    pintarAGuiones();
+  });
+  ACC['gsel-todos'] = (b) => {
+    const lista = gs.items.filter((g) => (b.dataset.e === 'b') === (g.estado === 'borrador'));
+    const todos = lista.every((g) => gs.sel.has(g.id));
+    lista.forEach((g) => (todos ? gs.sel.delete(g.id) : gs.sel.add(g.id)));
+    pintarAGuiones();
+  };
+  ACC['gsel-pub'] = async (b) => {
+    const publicar = b.dataset.v === '1';
+    const ids = gs.items.filter((g) => gs.sel.has(g.id) && (publicar ? g.estado === 'borrador' : g.estado !== 'borrador')).map((g) => g.id);
+    if (!ids.length) return;
+    if (!publicar && !window.confirm(`¿Despublicar ${plural(ids.length, 'guion', 'guiones')}? El equipo deja de verlos.`)) return;
+    $$('[data-act="gsel-pub"]').forEach((x) => { x.disabled = true; });
+    const v = vista;
+    const j = await accionGuion('guionesPublicar', { ids, publicar }, publicar ? `${plural(ids.length, 'guion publicado', 'guiones publicados')} 📣` : 'Despublicado');
+    if (v !== vista) return;
+    if (j) gs.sel = new Set();
+    pintarAGuiones();
+  };
+
+  /* ---- Santino: cargar documento y revisar lo detectado ---- */
+
+  function vAGuionCargar() {
+    if (carga && carga.guiones.length) return pintarRevision();
+    carga = null;
+    pantalla('Cargar documento', `
+      <div class="nota">Cada guion empieza en un título con <b>###</b> (por ejemplo <b>### 1. La tarjeta de descuento (20 s)</b>) y llega hasta el próximo título. Lo que está antes del primer ### o bajo títulos ## no se toma.</div>
+      <form class="card form" id="gc-form" style="margin-top:14px" novalidate>
+        <label class="foto-btn">📄 Elegir archivo (.md, .txt o .docx)<input type="file" id="gc-file" accept=".md,.markdown,.txt,.docx,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden></label>
+        <p class="hint" id="gc-nombre"></p>
+        <label>O pegá el texto acá <textarea name="texto" rows="8" placeholder="### 1. Título del guion&#10;| Frase | Qué mostrar | Duda que deja |&#10;|---|---|---|&#10;| ... | ... | ... |"></textarea></label>
+        <button class="btn primary" type="submit" id="gc-ok">Separar en guiones</button>
+      </form>`);
+    $('#gc-file').onchange = async (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      if (f.size > 5 * 1024 * 1024) return toast('El archivo es muy pesado (máx. 5 MB)', 'err');
+      $('#gc-nombre').textContent = 'Leyendo ' + f.name + '…';
+      try {
+        const texto = /\.docx$/i.test(f.name) ? await leerDocx(f) : await f.text();
+        $('#gc-form [name=texto]').value = texto;
+        $('#gc-nombre').textContent = '✓ ' + f.name + ' — revisá abajo y tocá "Separar en guiones"';
+      } catch (err) {
+        $('#gc-nombre').textContent = '';
+        toast(err.message, 'err');
+      }
+    };
+    $('#gc-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const texto = e.target.texto.value;
+      if (!texto.trim()) return toast('Elegí un archivo o pegá el texto', 'err');
+      const guiones = separarGuiones(texto);
+      if (!guiones.length) return toast('No encontré guiones. Cada uno tiene que empezar con "### ".', 'err');
+      carga = { guiones };
+      pintarRevision();
+    });
+  }
+
+  function pintarRevision() {
+    const n = carga.guiones.length;
+    pantalla('Revisar guiones', `
+      <div class="nota">Encontré <b>${plural(n, 'guion', 'guiones')}</b>. Revisá los títulos, corregí lo que haga falta y quitá los que no van. Se guardan como <b>borrador</b>: el equipo no los ve hasta que los publiques.</div>
+      <div class="list" id="gc-lista" style="margin-top:14px">${carga.guiones.map((g, i) => `
+        <div class="card form gc" data-i="${i}">
+          <div class="sub-h" style="border:0;padding:0">Guion ${i + 1}<button type="button" class="btn small peligro" data-act="gc-quitar" data-i="${i}">🗑️ Quitar</button></div>
+          <label>Título <input type="text" data-gc="titulo" data-i="${i}" value="${h(g.titulo)}" maxlength="200"></label>
+          <details class="acc gc-det"><summary>Ver y editar el texto</summary>
+            <div class="gc-prev">${guionHTML(g.contenido)}</div>
+            <label>Texto (markdown) <textarea data-gc="contenido" data-i="${i}" rows="10">${h(g.contenido)}</textarea></label>
+          </details>
+        </div>`).join('')}</div>
+      <div class="acciones-fijas">
+        <button class="btn primary" data-act="gc-guardar" ${n ? '' : 'disabled'}>💾 Guardar ${plural(n, 'guion', 'guiones')} como borrador</button>
+        <button class="link" data-act="gc-cancelar" style="margin-top:0">Cancelar y volver a empezar</button>
+      </div>`);
+  }
+  document.addEventListener('input', (e) => {
+    const c = e.target.dataset && e.target.dataset.gc;
+    if (!c || !carga) return;
+    const g = carga.guiones[Number(e.target.dataset.i)];
+    if (g) g[c] = e.target.value;
+  });
+  document.addEventListener('change', (e) => {
+    if (!(e.target.dataset && e.target.dataset.gc === 'contenido') || !carga) return;
+    const g = carga.guiones[Number(e.target.dataset.i)];
+    const prev = e.target.closest('.gc-det') && $('.gc-prev', e.target.closest('.gc-det'));
+    if (g && prev) prev.innerHTML = guionHTML(g.contenido);
+  });
+  ACC['gc-quitar'] = (b) => {
+    const i = Number(b.dataset.i);
+    if (!window.confirm(`¿Quitar "${carga.guiones[i].titulo}"?`)) return;
+    carga.guiones.splice(i, 1);
+    pintarRevision();
+  };
+  ACC['gc-cancelar'] = () => {
+    if (!window.confirm('¿Descartar lo que cargaste?')) return;
+    carga = null;
+    vAGuionCargar();
+  };
+  ACC['gc-guardar'] = async (b) => {
+    const items = carga.guiones.map((g) => ({ titulo: g.titulo.trim(), contenido: g.contenido }));
+    if (items.some((g) => !g.titulo)) return toast('Hay un guion sin título', 'err');
+    b.disabled = true; b.textContent = 'Guardando…';
+    try {
+      const j = await api('guionesGuardar', { items });
+      carga = null;
+      gs.items = j.items;
+      toast(`${plural(j.guardados, 'guion guardado', 'guiones guardados')} como borrador`, 'ok');
+      location.replace('#a-guiones');
+    } catch (e) {
+      toast(e.message, 'err');
+      b.disabled = false; b.textContent = `💾 Guardar ${plural(items.length, 'guion', 'guiones')} como borrador`;
+    }
   };
 
   /* ================= ORGANIZACIÓN DE LA SEMANA ================= */
@@ -1417,6 +1889,10 @@
       'Cada equipo que entra se carga en la app.',
       'Ante la mínima duda del modelo, aunque le hayan probado una funda: <b>Duda SÍ</b>. Santino lo revisa con Damián antes del pedido de las 13:00. <b>Nadie se come un reto por marcar duda.</b>',
       'Lo que entra después de las <b>12:45</b> va al pedido del día siguiente.',
+    ]],
+    ['🎬', 'Guiones (en Novedades)', [
+      'Cuando Santino publica un guion nuevo te aparece un <b>número rojo</b> en Novedades.',
+      'Abrilo, leé cada frase y qué hay que mostrar. Cuando lo grabes, tocá <b>"Ya lo grabé"</b>.',
     ]],
     ['🛡️', 'Garantías', [
       'Fecha de ingreso, qué tiene el equipo y todo el detalle.',

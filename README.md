@@ -25,8 +25,9 @@ GUIA.md              Guía de uso y operación (en castellano)
 ## Secciones
 
 Empleados: Checklist (con "le toca"), Módulos (cliente, DNI, seña/pago), Stock (Chequeo 1 y 2), Garantías,
-Organización de la semana, Grabación, Novedades, Manual de uso, Cambiar mi PIN.
-Santino (admin): panel general + bloques Módulos, Métricas, Stock, Garantías, Grabación, Novedades,
+Organización de la semana, Grabación, Novedades (avisos + guiones publicados, con "Ya lo grabé"), Manual de uso, Cambiar mi PIN.
+Santino (admin): panel general + bloques Módulos, Métricas, Stock, Garantías, Grabación, Guiones (cargar documento,
+separar por `###`, borrador → publicado), Novedades,
 Organización (asignado vs. hecho, tareas fijas), Equipo y PINs.
 Cada registro guarda el **Responsable** (elegible) y quién estaba logueado (**Cargó**).
 

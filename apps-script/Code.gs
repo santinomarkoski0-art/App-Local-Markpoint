@@ -48,6 +48,8 @@ const HOJAS = {
   TareasFijas:  { cols: ['ID', 'Tarea', 'Detalle', 'Tipo', 'Activa', 'Orden', 'Momento'], texto: [] },
   Organizacion: { cols: ['Marca de tiempo', 'Semana', 'TareaID', 'Día', 'Responsable', 'Cargó'], texto: ['B', 'D'] },
   Reportes:     { cols: ['Generado', 'Tipo', 'Desde', 'Hasta', 'Datos'], texto: ['C', 'D'] },
+  Guiones:      { cols: ['id', 'título', 'contenido', 'estado', 'fecha_publicacion', 'subir_el', 'grabar_antes_de', 'grabado_por', 'grabado_en'], texto: ['A', 'B', 'C', 'E', 'F', 'G', 'I'] },
+  GuionesVistos: { cols: ['Guion', 'Nombre', 'Visto en'], texto: ['A', 'C'] },
 };
 
 const PRODUCTOS_INICIALES = [
@@ -136,7 +138,8 @@ function salida(obj) {
 }
 
 const PUBLICAS = ['usuarios', 'login'];
-const SOLO_ADMIN = ['panel', 'equipo', 'resetPin', 'novedadNueva', 'novedadBorrar', 'grabNuevo', 'grabCerrar', 'grabBorrar', 'fijaNueva', 'fijaQuitar', 'reportes', 'reporte'];
+const SOLO_ADMIN = ['panel', 'equipo', 'resetPin', 'novedadNueva', 'novedadBorrar', 'grabNuevo', 'grabCerrar', 'grabBorrar', 'fijaNueva', 'fijaQuitar', 'reportes', 'reporte',
+  'guionesGuardar', 'guionesPublicar', 'guionFechas', 'guionBorrar'];
 
 const ACCIONES = {
   usuarios: () => ({ ok: true, nombres: usuarios().map(u => u.nombre), equipo: usuarios().filter(u => u.rol !== 'admin').map(u => u.nombre) }),
@@ -173,6 +176,13 @@ const ACCIONES = {
   panel: panel,
   reportes: reportes,
   reporte: reporte,
+  guiones: guiones,
+  guionesGuardar: guionesGuardar,
+  guionesPublicar: guionesPublicar,
+  guionFechas: guionFechas,
+  guionBorrar: guionBorrar,
+  guionVisto: guionVisto,
+  guionGrabado: guionGrabado,
 };
 
 function rutear(req) {
@@ -491,6 +501,7 @@ function inicio(req, u) {
     novedades: listaNovedades().map(n => n.fecha + ' ' + n.hora),
     organizacion: { cargada: semanaCargada, hoy: hoyOrg, mias: hoyOrg.filter(x => x.responsable === u.nombre).map(x => x.tarea) },
     reportes: u.rol === 'admin' ? periodosCerrados(now).slice(0, 2).map(p => p.tipo + '|' + p.desde) : [],
+    guiones: resumenGuiones(u),
   };
 }
 
@@ -800,6 +811,169 @@ function novedadBorrar(req) {
   return conLock(() => {
     hoja('Novedades').deleteRow(buscarFila('Novedades', 1, req.id));
     return { ok: true, items: listaNovedades() };
+  });
+}
+
+/* ============================ GUIONES ============================ */
+/*
+ * Santino carga un documento, la app lo separa en guiones y quedan en "borrador".
+ * Los chicos ven solo los "publicado" y "grabado" (nunca los borradores).
+ * GuionesVistos guarda qué guion abrió cada uno (para el aviso de "nuevo" en el inicio).
+ */
+
+const ESTADOS_GUION = ['borrador', 'publicado', 'grabado'];
+const guionVisible = (g) => g.estado === 'publicado' || g.estado === 'grabado';
+const fechaOVacio = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
+/** Evita que Sheets tome un texto que empieza con = + - @ como fórmula. */
+const celdaTexto = (s) => (/^[=+\-@]/.test(s) ? "'" + s : s);
+
+function filaGuion(r) {
+  return {
+    id: r[0], titulo: r[1], contenido: r[2], estado: ESTADOS_GUION.indexOf(r[3]) >= 0 ? r[3] : 'borrador',
+    publicado: r[4], subir: r[5], grabar: r[6], grabadoPor: r[7], grabadoEn: r[8],
+  };
+}
+
+function todosGuiones() {
+  return filas('Guiones').map(filaGuion).filter(g => g.id);
+}
+
+/** Vistos: { idGuion: { nombre: 'fecha hora' } } */
+function vistosGuiones() {
+  const out = {};
+  filas('GuionesVistos').forEach(r => { if (r[0] && r[1]) (out[r[0]] = out[r[0]] || {})[r[1]] = r[2]; });
+  return out;
+}
+
+/** Lista para la app: admin ve todo (con quién lo vio); el resto solo lo publicado. Más nuevos arriba. */
+function listaGuiones(u) {
+  const vistos = vistosGuiones();
+  const esAdm = u.rol === 'admin';
+  return todosGuiones()
+    .map((g, i) => Object.assign(g, { n: i }))
+    .filter(g => esAdm || guionVisible(g))
+    .sort((a, b) => (b.publicado || '').localeCompare(a.publicado || '') || a.n - b.n) // dentro de una misma tanda, en el orden del documento
+    .map(g => {
+      const v = vistos[g.id] || {};
+      const out = { id: g.id, titulo: g.titulo, contenido: g.contenido, estado: g.estado, publicado: g.publicado, subir: g.subir, grabar: g.grabar, grabadoPor: g.grabadoPor, grabadoEn: g.grabadoEn, visto: !!v[u.nombre] };
+      if (esAdm) out.vistoPor = Object.keys(v).map(n => ({ nombre: n, cuando: v[n] }));
+      return out;
+    });
+}
+
+function guiones(req, u) {
+  return { ok: true, hoy: ahora().fecha, items: listaGuiones(u) };
+}
+
+/** Para el inicio: guiones publicados que la persona todavía no abrió (y conteos para Santino). */
+function resumenGuiones(u) {
+  const vistos = vistosGuiones();
+  const todos = todosGuiones();
+  const visibles = todos.filter(guionVisible);
+  const out = { nuevos: visibles.filter(g => !(vistos[g.id] || {})[u.nombre]).length, publicados: visibles.length };
+  if (u.rol === 'admin') {
+    out.borradores = todos.filter(g => g.estado === 'borrador').length;
+    out.grabados = todos.filter(g => g.estado === 'grabado').length;
+  }
+  return out;
+}
+
+/** Guarda los guiones confirmados como borradores. items = [{ titulo, contenido }] */
+function guionesGuardar(req, u) {
+  const items = (Array.isArray(req.items) ? req.items : []).slice(0, 100)
+    .map(x => ({ titulo: txt(x && x.titulo, 200), contenido: txt(x && x.contenido, 40000) }))
+    .filter(x => x.titulo);
+  if (!items.length) throw new Error('No hay guiones para guardar');
+  return conLock(() => {
+    const sh = hoja('Guiones');
+    const filasNuevas = items.map(x => [nuevoId(), celdaTexto(x.titulo), celdaTexto(x.contenido), 'borrador', '', '', '', '', '']);
+    sh.getRange(sh.getLastRow() + 1, 1, filasNuevas.length, filasNuevas[0].length).setValues(filasNuevas);
+    return Object.assign(guiones(req, u), { guardados: items.length });
+  });
+}
+
+/** Publicar o despublicar varios. Publicar pone fecha y hora; despublicar los vuelve a borrador. */
+function guionesPublicar(req, u) {
+  const ids = (Array.isArray(req.ids) ? req.ids : []).map(String);
+  if (!ids.length) throw new Error('Tildá al menos un guion');
+  const publicar = req.publicar !== false;
+  const { fecha, hora } = ahora();
+  return conLock(() => {
+    const sh = hoja('Guiones');
+    const data = filas('Guiones');
+    let n = 0;
+    data.forEach((r, i) => {
+      if (ids.indexOf(String(r[0])) < 0) return;
+      const g = filaGuion(r);
+      if (publicar && g.estado === 'borrador') {
+        sh.getRange(i + 2, 4, 1, 2).setValues([['publicado', `${fecha} ${hora}`]]);
+        n++;
+      } else if (!publicar && g.estado !== 'borrador') {
+        sh.getRange(i + 2, 4, 1, 2).setValues([['borrador', '']]);
+        n++;
+      }
+    });
+    return Object.assign(guiones(req, u), { cambiados: n });
+  });
+}
+
+function guionFechas(req, u) {
+  const subir = fechaOVacio(req.subir), grabar = fechaOVacio(req.grabar);
+  return conLock(() => {
+    const fila = buscarFila('Guiones', 0, req.id);
+    hoja('Guiones').getRange(fila, 6, 1, 2).setValues([[subir, grabar]]);
+    return guiones(req, u);
+  });
+}
+
+function guionBorrar(req, u) {
+  return conLock(() => {
+    hoja('Guiones').deleteRow(buscarFila('Guiones', 0, req.id));
+    const sh = hoja('GuionesVistos');
+    const data = filas('GuionesVistos');
+    for (let i = data.length - 1; i >= 0; i--) if (data[i][0] === String(req.id)) sh.deleteRow(i + 2);
+    return guiones(req, u);
+  });
+}
+
+/** Busca un guion que el usuario puede ver (los borradores no existen para los chicos). */
+function guionVisiblePara(id, u) {
+  const fila = buscarFila('Guiones', 0, id);
+  const g = filaGuion(filas('Guiones')[fila - 2]);
+  if (u.rol !== 'admin' && !guionVisible(g)) throw new Error('Ese guion ya no está publicado');
+  return { fila, g };
+}
+
+function guionVisto(req, u) {
+  return conLock(() => {
+    guionVisiblePara(req.id, u);
+    const ya = filas('GuionesVistos').some(r => r[0] === String(req.id) && r[1] === u.nombre);
+    if (!ya) {
+      const { fecha, hora } = ahora();
+      hoja('GuionesVistos').appendRow([String(req.id), u.nombre, `${fecha} ${hora}`]);
+    }
+    return { ok: true, nuevos: resumenGuiones(u).nuevos };
+  });
+}
+
+/** "Ya lo grabé" (o deshacerlo: quien lo marcó o Santino). */
+function guionGrabado(req, u) {
+  const resp = quien(req, u);
+  return conLock(() => {
+    const { fila, g } = guionVisiblePara(req.id, u);
+    if (g.estado === 'borrador') throw new Error('Primero hay que publicarlo');
+    const sh = hoja('Guiones');
+    if (req.grabado) {
+      if (g.estado === 'grabado') throw new Error(`Ya lo marcó ${g.grabadoPor}`);
+      const { fecha, hora } = ahora();
+      sh.getRange(fila, 4).setValue('grabado');
+      sh.getRange(fila, 8, 1, 2).setValues([[resp, `${fecha} ${hora}`]]);
+    } else {
+      if (g.grabadoPor !== u.nombre && g.grabadoPor !== resp && u.rol !== 'admin') throw new Error(`Solo lo puede desmarcar ${g.grabadoPor}`);
+      sh.getRange(fila, 4).setValue('publicado');
+      sh.getRange(fila, 8, 1, 2).setValues([['', '']]);
+    }
+    return guiones(req, u);
   });
 }
 

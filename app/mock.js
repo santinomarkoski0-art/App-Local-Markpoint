@@ -27,7 +27,7 @@
           setValue(v) { rows[a - 1][c - 1] = disp(v); },
           getDisplayValues() {
             const out = [];
-            for (let i = 0; i < nr; i++) { const r = rows[a - 1 + i] || []; out.push(Array.from({ length: nc }, (_, j) => r[c - 1 + j] ?? '')); }
+            for (let i = 0; i < nr; i++) { const r = rows[a - 1 + i] || []; out.push(Array.from({ length: nc }, (_, j) => String(r[c - 1 + j] ?? '').replace(/^'/, ''))); }
             return out;
           },
         };

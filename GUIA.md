@@ -111,7 +111,7 @@ El **inicio** muestra cada sección con su estado (cuántas tareas faltan, módu
 - **Stock:** **OK**, **+10** o **Escaso** por producto. Vale lo último que se marca.
 - **Garantías:** **＋ Cargar garantía** con producto, qué tiene, cliente, teléfono, notas y foto opcional. Tocando una garantía se ve el historial, se puede llamar al cliente y se cambia el estado: *Recibido → En revisión → Enviado al proveedor → Listo para retirar → Entregado* (o *Rechazado*). Cada cambio queda con nombre, fecha y hora.
 - **Grabación:** los pedidos de contenido de Santino, con fotos y links de referencia y la fecha límite. Cada uno toca **"Me la quedo"** en las tareas que va a hacer (así se las reparten) y la tilda cuando la terminó. Antes de tildar: mirar el video con volumen y mandarlo por WhatsApp en HD.
-- **Novedades:** links e información que carga Santino. Las nuevas aparecen marcadas en el inicio.
+- **Novedades:** arriba, los **guiones para grabar** que publicó Santino; abajo, los avisos con links. Lo nuevo aparece con un número rojo en el inicio. Tocando un guion se ve completo (cada frase con qué mostrar y la duda que deja) y el botón **"Ya lo grabé"**.
 
 ## Perfil de Santino
 
@@ -122,6 +122,7 @@ El **inicio** muestra cada sección con su estado (cuántas tareas faltan, módu
 - **📦 Stock:** las revisiones de la semana (o del mes), una por día, con qué marcó cada uno, más lo que está escaso ahora y el botón **Avisar** para mandárselo a Damián.
 - **🛡️ Garantías:** las mismas que ven los chicos; también podés cambiar estados.
 - **🎬 Grabación:** **＋ Nuevo pedido** con título, qué hay que hacer, para cuándo, links, hasta 6 fotos de referencia y la lista de tareas. Ves quién tomó cada tarea, cuándo la terminó y si fue a tiempo. Podés cerrar o borrar pedidos.
+- **🎞️ Guiones:** **📄 Cargar documento** (.md, .txt, .docx o pegar el texto). La app separa un guion por cada título `###` hasta el próximo título; lo que está antes del primer `###` o bajo un `##` se ignora. Antes de guardar ves la lista para corregir títulos, editar el texto o quitar alguno. Se guardan como **borrador** (los chicos no los ven). Tildás uno o varios y **Publicar para el equipo**; también **Despublicar**. En cada guion: fechas opcionales *Grabar antes del* y *Para subir el día*, quién lo vio y quién lo marcó como grabado. Cargar otro documento no borra los anteriores. Hay un ejemplo en `ejemplos/`.
 - **📣 Novedades:** publicar (título, texto y links, uno por renglón: `Nombre | https://...`) y borrar.
 - **👥 Equipo y PINs:** quién tiene PIN propio y el botón para volverlo al general.
 
@@ -131,6 +132,7 @@ El **inicio** muestra cada sección con su estado (cuántas tareas faltan, módu
 
 - **Usuarios:** si entra o se va alguien, se agrega o se borra el renglón (columna Rol vacía para empleados). Entra con 4276 y después elige su PIN.
 - **Productos:** agregar, sacar o reordenar productos del control de stock.
+- **Guiones** y **GuionesVistos** se crean solas la primera vez que se usan (guiones y quién abrió cada uno).
 - No cambies los encabezados ni el orden de las columnas.
 
 ## Si algo falla
