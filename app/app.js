@@ -1217,7 +1217,18 @@
         <div class="list" id="gui-list">${cargando}</div>
         <div class="sec"><h2>📣 Avisos</h2></div>`}
       <div class="list" id="nov-list">${cargando}</div>`);
-    if (!esAdmin()) cargar('guiones', {}, '#gui-list', (j) => { gs.items = j.items; gs.hoy = j.hoy; pintarGuionesEquipo(); });
+    if (!esAdmin()) {
+      const v = vista;
+      api('guiones').then((j) => {
+        if (v !== vista) return;
+        gs.items = j.items; gs.hoy = j.hoy; pintarGuionesEquipo();
+      }).catch((e) => {
+        if (v !== vista) return;
+        // Si el servidor todavía no tiene guiones (Apps Script sin actualizar), la sección no se muestra
+        if (/desconocida/i.test(e.message)) { $$('#gui-h, #gui-list').forEach((x) => x.closest('.sec') ? x.closest('.sec').remove() : x.remove()); return; }
+        if ($('#gui-list')) $('#gui-list').innerHTML = errorHTML(e);
+      });
+    }
     if (esAdmin()) {
       $('#nov-form').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -1571,7 +1582,8 @@
     pantalla('Guiones', `
       <button class="btn primary" data-act="ir" data-to="a-guion-cargar">📄 Cargar documento</button>
       <div id="ag">${cargando}</div>`, { extra: '<button class="ico" data-act="reintentar" aria-label="Actualizar">↻</button>' });
-    cargar('guiones', {}, '#ag', (j) => { gs.items = j.items; gs.hoy = j.hoy; pintarAGuiones(); });
+    cargar('guiones', {}, '#ag', (j) => { gs.items = j.items; gs.hoy = j.hoy; pintarAGuiones(); })
+      .then((j) => { if (!j && $('#ag') && /desconocida/i.test($('#ag').textContent)) $('#ag').insertAdjacentHTML('afterbegin', '<div class="nota" style="margin-top:14px">⚠️ Falta subir el Apps Script nuevo (clasp push + update-deployment). Hasta entonces los guiones no se pueden guardar.</div>'); });
   }
 
   function pintarAGuiones() {
@@ -2135,6 +2147,29 @@
   async function iniciar() {
     if ('serviceWorker' in navigator && location.protocol !== 'file:' && !DEMO) {
       window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+      // Actualización sola: la app instalada en el celu no se recarga al volver a abrirla (queda en memoria).
+      // Cada vez que vuelve a primer plano se fija si hay versión nueva; si la hay, recarga
+      // (salvo que estés escribiendo algo: en ese caso espera a la próxima vez).
+      const hayControl = !!navigator.serviceWorker.controller;
+      let recargar = false;
+      const escribiendo = () => {
+        const a = document.activeElement;
+        return (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || !!carga;
+      };
+      const recargarSiSePuede = () => { if (recargar && !escribiendo()) location.reload(); };
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hayControl) return; // primera instalación: no hace falta recargar
+        recargar = true;
+        recargarSiSePuede();
+      });
+      // Además, si la app estuvo cerrada (en segundo plano) más de 10 minutos, vuelve a abrir fresca
+      let oculta = 0;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible') { oculta = Date.now(); return; }
+        if (oculta && Date.now() - oculta > 10 * 60 * 1000) recargar = true;
+        recargarSiSePuede();
+        navigator.serviceWorker.getRegistration().then((reg) => reg && reg.update()).catch(() => {});
+      });
     }
     if (!CFG.API_URL && !LOCAL) return vSinConfig();
     if (DEMO) {
